@@ -27,11 +27,11 @@ class _DsaFormScreenState extends ConsumerState<DsaFormScreen> {
   void initState() {
     super.initState();
     final t = widget.topic;
-    _topicName   = TextEditingController(text: t?.topicName ?? '');
-    _problemUrl  = TextEditingController(text: t?.problemUrl ?? '');
-    _notes       = TextEditingController(text: t?.notes ?? '');
-    _category    = t?.category  ?? DsaCategory.arrays;
-    _difficulty  = t?.difficulty ?? DsaDifficulty.easy;
+    _topicName = TextEditingController(text: t?.topicName ?? '');
+    _problemUrl = TextEditingController(text: t?.problemUrl ?? '');
+    _notes = TextEditingController(text: t?.notes ?? '');
+    _category = t?.category ?? DsaCategory.arrays;
+    _difficulty = t?.difficulty ?? DsaDifficulty.easy;
   }
 
   @override
@@ -48,19 +48,21 @@ class _DsaFormScreenState extends ConsumerState<DsaFormScreen> {
 
     final notifier = ref.read(dsaNotifierProvider.notifier);
     final topic = DsaTopicModel(
-      id:                   widget.topic?.id ?? '',
-      topicName:            _topicName.text.trim(),
-      category:             _category,
-      difficulty:           _difficulty,
-      isSolved:             widget.topic?.isSolved ?? false,
-      solvedDate:           widget.topic?.solvedDate,
-      nextRevisionDate:     widget.topic?.nextRevisionDate,
+      id: widget.topic?.id ?? '',
+      topicName: _topicName.text.trim(),
+      category: _category,
+      difficulty: _difficulty,
+      isSolved: widget.topic?.isSolved ?? false,
+      solvedDate: widget.topic?.solvedDate,
+      nextRevisionDate: widget.topic?.nextRevisionDate,
       revisionIntervalDays: widget.topic?.revisionIntervalDays ?? 7,
-      needsRevision:        widget.topic?.needsRevision ?? false,
-      platform:             widget.topic?.platform ?? 'MANUAL',
-      problemUrl:           _problemUrl.text.trim().isEmpty ? null : _problemUrl.text.trim(),
-      notes:                _notes.text.trim().isEmpty ? null : _notes.text.trim(),
-      practiceCount:        widget.topic?.practiceCount ?? 0,
+      needsRevision: widget.topic?.needsRevision ?? false,
+      platform: widget.topic?.platform ?? 'MANUAL',
+      problemUrl: _problemUrl.text.trim().isEmpty
+          ? null
+          : _problemUrl.text.trim(),
+      notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+      practiceCount: widget.topic?.practiceCount ?? 0,
     );
 
     final success = widget.topic != null
@@ -71,10 +73,14 @@ class _DsaFormScreenState extends ConsumerState<DsaFormScreen> {
     if (!mounted) return;
 
     if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(widget.topic != null ? 'Topic updated!' : 'Topic added!'),
-        backgroundColor: Colors.green,
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            widget.topic != null ? 'Topic updated!' : 'Topic added!',
+          ),
+          backgroundColor: Colors.green,
+        ),
+      );
       context.pop();
     }
   }
@@ -110,9 +116,12 @@ class _DsaFormScreenState extends ConsumerState<DsaFormScreen> {
                 decoration: InputDecoration(
                   labelText: 'Topic Name *',
                   prefixIcon: const Icon(Icons.code),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
-                validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                validator: (v) =>
+                    v == null || v.trim().isEmpty ? 'Required' : null,
               ),
               const SizedBox(height: 14),
 
@@ -122,10 +131,14 @@ class _DsaFormScreenState extends ConsumerState<DsaFormScreen> {
                 decoration: InputDecoration(
                   labelText: 'Category',
                   prefixIcon: const Icon(Icons.category),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
                 items: DsaCategory.values
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c.label)))
+                    .map(
+                      (c) => DropdownMenuItem(value: c, child: Text(c.label)),
+                    )
                     .toList(),
                 onChanged: (v) => setState(() => _category = v!),
               ),
@@ -137,10 +150,14 @@ class _DsaFormScreenState extends ConsumerState<DsaFormScreen> {
                 decoration: InputDecoration(
                   labelText: 'Difficulty',
                   prefixIcon: const Icon(Icons.signal_cellular_alt),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
                 items: DsaDifficulty.values
-                    .map((d) => DropdownMenuItem(value: d, child: Text(d.label)))
+                    .map(
+                      (d) => DropdownMenuItem(value: d, child: Text(d.label)),
+                    )
                     .toList(),
                 onChanged: (v) => setState(() => _difficulty = v!),
               ),
@@ -153,7 +170,9 @@ class _DsaFormScreenState extends ConsumerState<DsaFormScreen> {
                   labelText: 'Problem URL (optional)',
                   hintText: 'https://leetcode.com/problems/...',
                   prefixIcon: const Icon(Icons.link),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -169,7 +188,9 @@ class _DsaFormScreenState extends ConsumerState<DsaFormScreen> {
                     padding: EdgeInsets.only(bottom: 40),
                     child: Icon(Icons.notes),
                   ),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
               ),
               const SizedBox(height: 24),
@@ -178,11 +199,14 @@ class _DsaFormScreenState extends ConsumerState<DsaFormScreen> {
                 onPressed: _saving ? null : _save,
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
                 child: _saving
                     ? const SizedBox(
-                        height: 20, width: 20,
+                        height: 20,
+                        width: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : Text(

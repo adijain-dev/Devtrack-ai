@@ -32,12 +32,8 @@ class NotificationState {
 class NotificationNotifier extends Notifier<NotificationState> {
   @override
   NotificationState build() {
-    _fetchInitial();
-    return const NotificationState();
-  }
-
-  Future<void> _fetchInitial() async {
-    fetchNotifications();
+    Future.microtask(() => fetchNotifications());
+    return const NotificationState(isLoading: true);
   }
 
   Future<void> fetchNotifications() async {

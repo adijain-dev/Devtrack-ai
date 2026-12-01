@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/theme/theme_provider.dart';
 import '../../auth/domain/entities/user.dart';
 import '../../auth/presentation/providers/auth_provider.dart';
 import '../../internship/presentation/notifiers/internship_notifier.dart';
@@ -170,8 +169,6 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authNotifierProvider);
-    final themeMode = ref.watch(themeNotifierProvider);
-    final isDark = themeMode == ThemeMode.dark;
 
     final internshipState = ref.watch(internshipNotifierProvider);
     final dsaState = ref.watch(dsaNotifierProvider);
@@ -304,19 +301,6 @@ class ProfileScreen extends ConsumerWidget {
                     subtitle: const Text('Update your account password'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => _showChangePasswordDialog(context, ref),
-                  ),
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    secondary: Icon(
-                      isDark ? Icons.dark_mode : Icons.light_mode,
-                      color: isDark ? Colors.amber : Colors.deepPurple,
-                    ),
-                    title: const Text('Dark Mode'),
-                    subtitle: const Text('Toggle dark and light themes'),
-                    value: isDark,
-                    onChanged: (val) {
-                      ref.read(themeNotifierProvider.notifier).toggleTheme(val);
-                    },
                   ),
                   const Divider(height: 1),
                   const ListTile(

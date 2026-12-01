@@ -16,17 +16,31 @@ class DsaScreen extends ConsumerStatefulWidget {
 }
 
 class _DsaScreenState extends ConsumerState<DsaScreen> {
+  final _searchController = TextEditingController();
+  String _query = '';
+
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.read(dsaNotifierProvider.notifier).fetchAll(silent: true));
+    Future.microtask(
+      () => ref.read(dsaNotifierProvider.notifier).fetchAll(silent: true),
+    );
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Color _diffColor(DsaDifficulty d) {
     switch (d) {
-      case DsaDifficulty.easy:   return AppColors.statusGreen;
-      case DsaDifficulty.medium: return AppColors.statusAmber;
-      case DsaDifficulty.hard:   return AppColors.statusRed;
+      case DsaDifficulty.easy:
+        return AppColors.statusGreen;
+      case DsaDifficulty.medium:
+        return AppColors.statusAmber;
+      case DsaDifficulty.hard:
+        return AppColors.statusRed;
     }
   }
 
@@ -41,26 +55,63 @@ class _DsaScreenState extends ConsumerState<DsaScreen> {
     );
   }
 
+  Future<bool> _confirmDelete(String name) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Topic'),
+        content: Text('Remove "$name"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    return confirm == true;
+  }
+
+  void _setQuery(String value) => setState(() => _query = value);
+
+  void _clearQuery() {
+    _searchController.clear();
+    setState(() => _query = '');
+  }
+
   @override
   Widget build(BuildContext context) {
-    final state    = ref.watch(dsaNotifierProvider);
+    final state = ref.watch(dsaNotifierProvider);
     final notifier = ref.read(dsaNotifierProvider.notifier);
 
-    if (state.error != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(state.error!), backgroundColor: Colors.red),
-        );
-      });
-    }
+    // Show an error once when it appears, not on every rebuild.
+    ref.listen(dsaNotifierProvider, (previous, next) {
+      final err = next.error;
+      if (err != null && err != previous?.error) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(err), backgroundColor: Colors.red),
+          );
+      }
+    });
+
+    // Search runs locally on top of the notifier's filtered list.
+    final q = _query.trim().toLowerCase();
+    final topics = q.isEmpty
+        ? state.filtered
+        : state.filtered
+              .where((t) => t.topicName.toLowerCase().contains(q))
+              .toList();
 
     return Scaffold(
       appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          tooltip: 'Back to Home',
-          onPressed: () => context.go('/home'),
-        ),
+        // DSA is a bottom-tab screen, so no back arrow.
+        automaticallyImplyLeading: false,
         title: const Text('DSA Tracker'),
         actions: [
           IconButton(
@@ -70,120 +121,218 @@ class _DsaScreenState extends ConsumerState<DsaScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          // ── Stats banner ────────────────────────────────────────────
-          _StatsBanner(state: state),
-
-          // ── Spaced Repetition Due Alert Banner ───────────────────────
-          if (state.dueRevisionsCount > 0)
-            _SpacedRepetitionAlertBanner(
-              dueCount: state.dueRevisionsCount,
-              isFiltered: state.showOnlyDueRevisions,
-              onToggleFilter: notifier.toggleDueRevisionsFilter,
+      body: RefreshIndicator(
+        onRefresh: () async {
+          await notifier.fetchAll(silent: true, showErrors: true);
+        },
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            // ── Stats, due alert, analytics (scroll away) ─────────────
+            SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  if (state.isSyncing)
+                    const LinearProgressIndicator(minHeight: 2),
+                  _StatsBanner(state: state),
+                  if (state.dueRevisionsCount > 0)
+                    _SpacedRepetitionAlertBanner(
+                      dueCount: state.dueRevisionsCount,
+                      isFiltered: state.showOnlyDueRevisions,
+                      onToggleFilter: notifier.toggleDueRevisionsFilter,
+                    ),
+                  DsaAnalyticsChart(state: state),
+                ],
+              ),
             ),
 
-          // ── Analytics Chart ─────────────────────────────────────────
-          DsaAnalyticsChart(state: state),
+            // ── Search + filters (stay pinned while the list scrolls) ──
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _PinnedHeaderDelegate(
+                height: 134,
+                background: Theme.of(context).scaffoldBackgroundColor,
+                child: _FilterPanel(
+                  state: state,
+                  notifier: notifier,
+                  searchController: _searchController,
+                  onQueryChanged: _setQuery,
+                  onClearQuery: _clearQuery,
+                ),
+              ),
+            ),
 
-          // ── Filters ─────────────────────────────────────────────────
-          _FilterBar(state: state, notifier: notifier),
-
-          // ── List ────────────────────────────────────────────────────
-          Expanded(
-            child: state.isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : state.filtered.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              state.showOnlyDueRevisions
-                                  ? Icons.task_alt
-                                  : Icons.code_off,
-                              size: 72,
-                              color: Colors.grey.shade300,
+            // ── List ──────────────────────────────────────────────────
+            if (state.isLoading)
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (topics.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: _EmptyState(
+                  hasAnyTopics: state.totalCount > 0,
+                  dueOnly: state.showOnlyDueRevisions,
+                  searching: q.isNotEmpty,
+                  loadFailed: state.error != null && state.totalCount == 0,
+                  onRetry: () => notifier.fetchAll(showErrors: true),
+                ),
+              )
+            else
+              SliverPadding(
+                // Bottom padding keeps the last card clear of the FAB.
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                sliver: SliverList.separated(
+                  itemCount: topics.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final topic = topics[index];
+                    return _TopicCard(
+                      topic: topic,
+                      diffColor: _diffColor(topic.difficulty),
+                      onToggle: () => notifier.toggleSolved(topic),
+                      onReview: () async {
+                        final success = await notifier.reviewTopic(topic);
+                        if (context.mounted && success) {
+                          // Read the topic as the server saved it, so the
+                          // message shows the real next review date.
+                          final updated = ref
+                              .read(dsaNotifierProvider)
+                              .topics
+                              .where((t) => t.id == topic.id)
+                              .firstOrNull;
+                          final next = updated?.nextRevisionDate;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                next != null
+                                    ? 'Marked "${topic.topicName}" as reviewed! Next review: $next.'
+                                    : 'Marked "${topic.topicName}" as reviewed!',
+                              ),
+                              backgroundColor: Colors.green,
                             ),
-                            const SizedBox(height: 12),
-                            Text(
-                              state.showOnlyDueRevisions
-                                  ? 'No problems due for revision right now! 🎉'
-                                  : 'No topics found.\nTap + or Sync to import problems!',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: Colors.grey.shade500),
-                            ),
-                          ],
-                        ),
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 8),
-                        itemCount: state.filtered.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, index) {
-                          final topic = state.filtered[index];
-                          return _TopicCard(
-                            topic: topic,
-                            diffColor: _diffColor(topic.difficulty),
-                            onToggle: () => notifier.toggleSolved(topic),
-                            onReview: () async {
-                              final success = await notifier.reviewTopic(topic);
-                              if (context.mounted && success) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                        'Marked "${topic.topicName}" as reviewed! Next revision scheduled in ${topic.revisionIntervalDays * 2} days.'),
-                                    backgroundColor: Colors.green,
-                                  ),
-                                );
-                              }
-                            },
-                            onTap: () async {
-                              await context.push(
-                                '/dsa/edit',
-                                extra: topic,
-                              );
-                              ref.read(dsaNotifierProvider.notifier).fetchAll();
-                            },
-                            onDelete: () async {
-                              final confirm = await showDialog<bool>(
-                                context: context,
-                                builder: (_) => AlertDialog(
-                                  title: const Text('Delete Topic'),
-                                  content: Text('Remove "${topic.topicName}"?'),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () =>
-                                          Navigator.pop(context, false),
-                                      child: const Text('Cancel'),
-                                    ),
-                                    TextButton(
-                                      onPressed: () =>
-                                          Navigator.pop(context, true),
-                                      child: const Text('Delete',
-                                          style: TextStyle(color: Colors.red)),
-                                    ),
-                                  ],
-                                ),
-                              );
-                              if (confirm == true) {
-                                await notifier.delete(topic.id);
-                              }
-                            },
                           );
-                        },
-                      ),
-          ),
-        ],
+                        }
+                      },
+                      onTap: () async {
+                        await context.push('/dsa/edit', extra: topic);
+                        if (!mounted) return;
+                        notifier.fetchAll();
+                      },
+                      onDelete: () async {
+                        if (await _confirmDelete(topic.topicName)) {
+                          await notifier.delete(topic.id);
+                        }
+                      },
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
           await context.push('/dsa/add');
-          ref.read(dsaNotifierProvider.notifier).fetchAll();
+          if (!mounted) return;
+          notifier.fetchAll();
         },
         icon: const Icon(Icons.add),
         label: const Text('Add Topic'),
+      ),
+    );
+  }
+}
+
+// ── Pinned header delegate ───────────────────────────────────────────────────
+
+class _PinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
+  final double height;
+  final Color background;
+  final Widget child;
+
+  _PinnedHeaderDelegate({
+    required this.height,
+    required this.background,
+    required this.child,
+  });
+
+  @override
+  double get minExtent => height;
+
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) => Container(color: background, child: child);
+
+  @override
+  bool shouldRebuild(covariant _PinnedHeaderDelegate oldDelegate) => true;
+}
+
+// ── Empty state ──────────────────────────────────────────────────────────────
+
+class _EmptyState extends StatelessWidget {
+  final bool hasAnyTopics;
+  final bool dueOnly;
+  final bool searching;
+  final bool loadFailed;
+  final VoidCallback onRetry;
+
+  const _EmptyState({
+    required this.hasAnyTopics,
+    required this.dueOnly,
+    required this.searching,
+    required this.loadFailed,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final IconData icon;
+    final String message;
+
+    if (loadFailed) {
+      icon = Icons.cloud_off;
+      message =
+          "Couldn't load your topics.\nCheck your connection and try again.";
+    } else if (!hasAnyTopics) {
+      icon = Icons.code_off;
+      message = 'No topics yet.\nTap Add Topic or Sync to import problems!';
+    } else if (dueOnly && !searching) {
+      icon = Icons.task_alt;
+      message = 'No problems due for revision right now! 🎉';
+    } else {
+      icon = Icons.search_off;
+      message = 'No topics match your search or filters.';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 72, color: AppColors.textMuted),
+          const SizedBox(height: 12),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppColors.textSecondary),
+          ),
+          if (loadFailed) ...[
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Retry'),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -329,7 +478,9 @@ class _StatsBanner extends StatelessWidget {
               // Streak badge
               Container(
                 padding: const EdgeInsets.symmetric(
-                    horizontal: 10, vertical: 6),
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: AppColors.statusAmberBg,
                   borderRadius: BorderRadius.circular(12),
@@ -361,8 +512,9 @@ class _StatsBanner extends StatelessWidget {
               value: progress,
               minHeight: 6,
               backgroundColor: AppColors.surfaceElevated,
-              valueColor:
-                  const AlwaysStoppedAnimation<Color>(AppColors.statusGreen),
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                AppColors.statusGreen,
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -378,10 +530,7 @@ class _StatsBanner extends StatelessWidget {
               ),
               Text(
                 '${state.pendingCount} remaining',
-                style: AppTheme.inter(
-                  color: AppColors.textMuted,
-                  fontSize: 11,
-                ),
+                style: AppTheme.inter(color: AppColors.textMuted, fontSize: 11),
               ),
             ],
           ),
@@ -391,95 +540,170 @@ class _StatsBanner extends StatelessWidget {
   }
 }
 
-// ── Filter Bar ───────────────────────────────────────────────────────────────
+// ── Search + Filter Panel ────────────────────────────────────────────────────
 
-class _FilterBar extends StatelessWidget {
+class _FilterPanel extends StatelessWidget {
   final DsaState state;
   final DsaNotifier notifier;
-  const _FilterBar({required this.state, required this.notifier});
+  final TextEditingController searchController;
+  final ValueChanged<String> onQueryChanged;
+  final VoidCallback onClearQuery;
+
+  const _FilterPanel({
+    required this.state,
+    required this.notifier,
+    required this.searchController,
+    required this.onQueryChanged,
+    required this.onClearQuery,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Row(
-        children: [
-          // Due Revision quick toggle
-          if (state.dueRevisionsCount > 0)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: _chip(
-                label: '🔁 Due Revision (${state.dueRevisionsCount})',
-                selected: state.showOnlyDueRevisions,
-                selectedColor: Colors.deepOrange,
-                onTap: notifier.toggleDueRevisionsFilter,
+    final radius = BorderRadius.circular(12);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Search
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+          child: TextField(
+            controller: searchController,
+            onChanged: onQueryChanged,
+            textInputAction: TextInputAction.search,
+            style: TextStyle(fontSize: 13, color: AppColors.textPrimary),
+            decoration: InputDecoration(
+              hintText: 'Search topics',
+              hintStyle: TextStyle(fontSize: 13, color: AppColors.textMuted),
+              isDense: true,
+              filled: true,
+              fillColor: AppColors.surface,
+              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              prefixIcon: Icon(
+                Icons.search,
+                size: 18,
+                color: AppColors.textMuted,
+              ),
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 40,
+                minHeight: 36,
+              ),
+              suffixIcon: searchController.text.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: Icon(
+                        Icons.close,
+                        size: 16,
+                        color: AppColors.textMuted,
+                      ),
+                      tooltip: 'Clear',
+                      onPressed: onClearQuery,
+                    ),
+              suffixIconConstraints: const BoxConstraints(
+                minWidth: 40,
+                minHeight: 36,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: radius,
+                borderSide: BorderSide(color: AppColors.cardBorder),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: radius,
+                borderSide: BorderSide(color: AppColors.cardBorder),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: radius,
+                borderSide: BorderSide(color: AppColors.accentLight),
               ),
             ),
-          // Category filter chips
-          _chip(
-            label: 'All',
-            selected: state.selectedCategory == null && !state.showOnlyDueRevisions,
-            onTap: () {
-              if (state.showOnlyDueRevisions) notifier.toggleDueRevisionsFilter();
-              notifier.filterByCategory(null);
-            },
           ),
-          ...DsaCategory.values.map((c) => _chip(
-                label: c.label,
-                selected: state.selectedCategory == c,
-                onTap: () => notifier.filterByCategory(
-                    state.selectedCategory == c ? null : c),
-              )),
-          const SizedBox(width: 12),
-          // Difficulty filter chips
-          ...DsaDifficulty.values.map((d) {
-            final colors = {
-              DsaDifficulty.easy: Colors.green,
-              DsaDifficulty.medium: Colors.orange,
-              DsaDifficulty.hard: Colors.red,
-            };
-            return _chip(
-              label: d.label,
-              selected: state.selectedDifficulty == d,
-              selectedColor: colors[d]!,
-              onTap: () => notifier.filterByDifficulty(
-                  state.selectedDifficulty == d ? null : d),
-            );
-          }),
-        ],
-      ),
+        ),
+
+        // Category row
+        SizedBox(
+          height: 32,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              _chip(
+                label: 'All',
+                selected:
+                    state.selectedCategory == null &&
+                    !state.showOnlyDueRevisions,
+                onTap: () {
+                  if (state.showOnlyDueRevisions) {
+                    notifier.toggleDueRevisionsFilter();
+                  }
+                  notifier.filterByCategory(null);
+                },
+              ),
+              ...DsaCategory.values.map(
+                (c) => _chip(
+                  label: c.label,
+                  selected: state.selectedCategory == c,
+                  onTap: () => notifier.filterByCategory(
+                    state.selectedCategory == c ? null : c,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+
+        // Difficulty row
+        SizedBox(
+          height: 32,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: DsaDifficulty.values.map((d) {
+              final color = switch (d) {
+                DsaDifficulty.easy => AppColors.statusGreen,
+                DsaDifficulty.medium => AppColors.statusAmber,
+                DsaDifficulty.hard => AppColors.statusRed,
+              };
+              return _chip(
+                label: d.label,
+                selected: state.selectedDifficulty == d,
+                selectedColor: color,
+                onTap: () => notifier.filterByDifficulty(
+                  state.selectedDifficulty == d ? null : d,
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+      ],
     );
   }
 
   Widget _chip({
     required String label,
     required bool selected,
-    Color selectedColor = Colors.deepPurple,
+    Color? selectedColor,
     required VoidCallback onTap,
   }) {
+    final color = selectedColor ?? AppColors.accentLight;
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: selected
-                ? selectedColor.withValues(alpha: 0.15)
-                : Colors.grey.shade100,
-            border: Border.all(
-              color: selected ? selectedColor : Colors.grey.shade300,
-            ),
+            color: selected ? color.withValues(alpha: 0.15) : AppColors.surface,
+            border: Border.all(color: selected ? color : AppColors.cardBorder),
             borderRadius: BorderRadius.circular(20),
           ),
           child: Text(
             label,
             style: TextStyle(
-              color: selected ? selectedColor : Colors.grey.shade600,
-              fontWeight:
-                  selected ? FontWeight.bold : FontWeight.normal,
+              color: selected ? color : AppColors.textSecondary,
+              fontWeight: selected ? FontWeight.bold : FontWeight.normal,
               fontSize: 12,
             ),
           ),
@@ -510,23 +734,40 @@ class _TopicCard extends StatelessWidget {
 
   Color _platformColor(String? platform) {
     switch (platform?.toUpperCase()) {
-      case 'LEETCODE':   return Colors.amber.shade800;
-      case 'CODEFORCES': return Colors.blue.shade700;
-      default:           return Colors.grey.shade600;
+      case 'LEETCODE':
+        return Colors.amber.shade800;
+      case 'CODEFORCES':
+        return Colors.blue.shade700;
+      default:
+        return AppColors.textSecondary;
     }
+  }
+
+  void _copyLink(BuildContext context) {
+    Clipboard.setData(ClipboardData(text: topic.problemUrl!));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Problem URL copied to clipboard!'),
+        duration: Duration(seconds: 1),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final isDue = topic.needsRevision;
+    final hasUrl = topic.problemUrl != null && topic.problemUrl!.isNotEmpty;
 
     return Card(
       elevation: 0,
+      margin: EdgeInsets.zero,
       color: isDue ? AppColors.statusAmberBg : AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
         side: BorderSide(
-          color: isDue ? AppColors.statusAmber.withValues(alpha: 0.5) : AppColors.cardBorder,
+          color: isDue
+              ? AppColors.statusAmber.withValues(alpha: 0.5)
+              : AppColors.cardBorder,
           width: 1,
         ),
       ),
@@ -560,8 +801,11 @@ class _TopicCard extends StatelessWidget {
                         ),
                       ),
                       child: topic.isSolved
-                          ? const Icon(Icons.check,
-                              color: Colors.white, size: 16)
+                          ? const Icon(
+                              Icons.check,
+                              color: Colors.white,
+                              size: 16,
+                            )
                           : null,
                     ),
                   ),
@@ -591,10 +835,11 @@ class _TopicCard extends StatelessWidget {
                           children: [
                             if (topic.platform != null &&
                                 topic.platform != 'MANUAL')
-                              _badge(topic.platform!,
-                                  _platformColor(topic.platform)),
-                            _badge(topic.category.label,
-                                AppColors.accentLight),
+                              _badge(
+                                topic.platform!,
+                                _platformColor(topic.platform),
+                              ),
+                            _badge(topic.category.label, AppColors.accentLight),
                             _badge(topic.difficulty.label, diffColor),
                             if (topic.practiceCount > 0)
                               _badge(
@@ -606,10 +851,27 @@ class _TopicCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                  // Copy link (available for any topic that has a URL)
+                  if (hasUrl)
+                    IconButton(
+                      icon: Icon(
+                        Icons.link,
+                        size: 18,
+                        color: AppColors.textMuted,
+                      ),
+                      tooltip: 'Copy problem link',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _copyLink(context),
+                    ),
                   // Delete
                   IconButton(
-                    icon: const Icon(Icons.delete_outline,
-                        size: 18, color: AppColors.textMuted),
+                    icon: const Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: AppColors.textMuted,
+                    ),
+                    tooltip: 'Delete',
+                    visualDensity: VisualDensity.compact,
                     onPressed: onDelete,
                   ),
                 ],
@@ -618,33 +880,42 @@ class _TopicCard extends StatelessWidget {
               // Revision & Spaced Repetition status row
               if (topic.isSolved) ...[
                 const SizedBox(height: 8),
-                const Divider(height: 1),
+                Divider(height: 1, color: AppColors.cardBorder),
                 const SizedBox(height: 8),
                 Row(
                   children: [
                     if (isDue) ...[
-                      const Icon(Icons.replay_circle_filled,
-                          size: 16, color: Colors.deepOrange),
+                      const Icon(
+                        Icons.replay_circle_filled,
+                        size: 16,
+                        color: Colors.deepOrange,
+                      ),
                       const SizedBox(width: 4),
-                      Text(
-                        'Revision Due (${topic.revisionIntervalDays}d interval)',
-                        style: const TextStyle(
-                          color: Colors.deepOrange,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
+                      Expanded(
+                        child: Text(
+                          'Revision Due (${topic.revisionIntervalDays}d interval)',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.deepOrange,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
-                      const Spacer(),
                       ElevatedButton.icon(
                         onPressed: onReview,
                         icon: const Icon(Icons.check, size: 14),
-                        label: const Text('Mark Reviewed',
-                            style: TextStyle(fontSize: 11)),
+                        label: const Text(
+                          'Mark Reviewed',
+                          style: TextStyle(fontSize: 11),
+                        ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.green,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
                           visualDensity: VisualDensity.compact,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(6),
@@ -652,49 +923,24 @@ class _TopicCard extends StatelessWidget {
                         ),
                       ),
                     ] else ...[
-                      Icon(Icons.calendar_today_outlined,
-                          size: 14, color: Colors.grey.shade500),
-                      const SizedBox(width: 4),
-                      Text(
-                        topic.nextRevisionDate != null
-                            ? 'Next review: ${topic.nextRevisionDate} (${topic.revisionIntervalDays}d)'
-                            : 'Solved on ${topic.solvedDate ?? 'N/A'}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey.shade600,
-                        ),
+                      Icon(
+                        Icons.calendar_today_outlined,
+                        size: 14,
+                        color: AppColors.textMuted,
                       ),
-                      if (topic.problemUrl != null &&
-                          topic.problemUrl!.isNotEmpty) ...[
-                        const Spacer(),
-                        InkWell(
-                          onTap: () {
-                            Clipboard.setData(
-                                ClipboardData(text: topic.problemUrl!));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Problem URL copied to clipboard!'),
-                                duration: Duration(seconds: 1),
-                              ),
-                            );
-                          },
-                          child: Row(
-                            children: [
-                              Icon(Icons.link,
-                                  size: 14, color: Colors.blue.shade700),
-                              const SizedBox(width: 2),
-                              Text(
-                                'Copy Link',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.blue.shade700,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          topic.nextRevisionDate != null
+                              ? 'Next review: ${topic.nextRevisionDate} (${topic.revisionIntervalDays}d)'
+                              : 'Solved on ${topic.solvedDate ?? 'N/A'}',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
                           ),
                         ),
-                      ],
+                      ),
                     ],
                   ],
                 ),
@@ -777,7 +1023,8 @@ class _SyncProfileBottomSheetState extends State<_SyncProfileBottomSheet> {
           _resultStats = stats;
         } else {
           _errorMessage =
-              widget.parentRef.read(dsaNotifierProvider).error ?? 'Sync failed.';
+              widget.parentRef.read(dsaNotifierProvider).error ??
+              'Sync failed.';
         }
       });
     }
@@ -804,14 +1051,14 @@ class _SyncProfileBottomSheetState extends State<_SyncProfileBottomSheet> {
                 height: 4,
                 margin: const EdgeInsets.only(bottom: 16),
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
+                  color: AppColors.cardBorder,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
             ),
             Row(
               children: [
-                const Icon(Icons.sync, color: Colors.deepPurple, size: 28),
+                Icon(Icons.sync, color: AppColors.accentLight, size: 28),
                 const SizedBox(width: 8),
                 const Text(
                   'Sync Coding Profile',
@@ -822,7 +1069,7 @@ class _SyncProfileBottomSheetState extends State<_SyncProfileBottomSheet> {
             const SizedBox(height: 6),
             Text(
               'Import your solved questions and automate spaced repetition revision.',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 16),
 
@@ -872,14 +1119,17 @@ class _SyncProfileBottomSheetState extends State<_SyncProfileBottomSheet> {
             ),
             const SizedBox(height: 12),
 
-            // Import problems checkbox
+            // Import problems switch
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Auto-import solved questions',
-                  style: TextStyle(fontSize: 14)),
+              title: const Text(
+                'Auto-import solved questions',
+                style: TextStyle(fontSize: 14),
+              ),
               subtitle: const Text(
-                  'Sets up 7-day spaced repetition revision for every imported problem',
-                  style: TextStyle(fontSize: 11)),
+                'Sets up 7-day spaced repetition revision for every imported problem',
+                style: TextStyle(fontSize: 11),
+              ),
               value: _importProblems,
               onChanged: (val) => setState(() => _importProblems = val),
             ),
@@ -890,12 +1140,15 @@ class _SyncProfileBottomSheetState extends State<_SyncProfileBottomSheet> {
                 padding: const EdgeInsets.all(10),
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
+                  color: AppColors.statusRed.withValues(alpha: 0.12),
+                  border: Border.all(
+                    color: AppColors.statusRed.withValues(alpha: 0.4),
+                  ),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   _errorMessage!,
-                  style: TextStyle(color: Colors.red.shade700, fontSize: 12),
+                  style: TextStyle(color: AppColors.statusRed, fontSize: 12),
                 ),
               ),
 
@@ -905,8 +1158,10 @@ class _SyncProfileBottomSheetState extends State<_SyncProfileBottomSheet> {
                 padding: const EdgeInsets.all(14),
                 margin: const EdgeInsets.only(bottom: 16),
                 decoration: BoxDecoration(
-                  color: Colors.green.shade50,
-                  border: Border.all(color: Colors.green.shade300),
+                  color: AppColors.statusGreen.withValues(alpha: 0.12),
+                  border: Border.all(
+                    color: AppColors.statusGreen.withValues(alpha: 0.4),
+                  ),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Column(
@@ -914,14 +1169,17 @@ class _SyncProfileBottomSheetState extends State<_SyncProfileBottomSheet> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.check_circle,
-                            color: Colors.green, size: 20),
+                        const Icon(
+                          Icons.check_circle,
+                          color: AppColors.statusGreen,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           '${_resultStats!['platform']} Synced!',
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: Colors.green,
+                            color: AppColors.statusGreen,
                           ),
                         ),
                       ],
@@ -945,7 +1203,9 @@ class _SyncProfileBottomSheetState extends State<_SyncProfileBottomSheet> {
                     Text(
                       '• Imported to Tracker: ${_resultStats!['importedCount']} questions',
                       style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.bold),
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ],
                 ),

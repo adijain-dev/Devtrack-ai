@@ -1,5 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/dsa_topic.dart';
 import '../providers/dsa_state.dart';
 
@@ -12,8 +13,34 @@ class DsaAnalyticsChart extends StatefulWidget {
   State<DsaAnalyticsChart> createState() => _DsaAnalyticsChartState();
 }
 
+class _DiffStat {
+  final String label;
+  final Color color;
+  final int solved;
+  final int total;
+
+  const _DiffStat({
+    required this.label,
+    required this.color,
+    required this.solved,
+    required this.total,
+  });
+}
+
 class _DsaAnalyticsChartState extends State<DsaAnalyticsChart> {
   int _touchedIndex = -1;
+
+  _DiffStat _statFor(DsaDifficulty difficulty, String label, Color color) {
+    final all = widget.state.topics
+        .where((t) => t.difficulty == difficulty)
+        .toList();
+    return _DiffStat(
+      label: label,
+      color: color,
+      solved: all.where((t) => t.isSolved).length,
+      total: all.length,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -21,216 +48,185 @@ class _DsaAnalyticsChartState extends State<DsaAnalyticsChart> {
       return const SizedBox.shrink();
     }
 
-    final easySolved = widget.state.topics
-        .where((t) => t.difficulty == DsaDifficulty.easy && t.isSolved)
-        .length;
-    final mediumSolved = widget.state.topics
-        .where((t) => t.difficulty == DsaDifficulty.medium && t.isSolved)
-        .length;
-    final hardSolved = widget.state.topics
-        .where((t) => t.difficulty == DsaDifficulty.hard && t.isSolved)
-        .length;
-
+    final stats = [
+      _statFor(DsaDifficulty.easy, 'Easy', AppColors.statusGreen),
+      _statFor(DsaDifficulty.medium, 'Medium', AppColors.statusAmber),
+      _statFor(DsaDifficulty.hard, 'Hard', AppColors.statusRed),
+    ];
     final totalSolved = widget.state.solvedCount;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.cardBorder, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Difficulty Analytics',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                ),
-              ),
-              Text(
-                'Total Solved: $totalSolved',
-                style: TextStyle(
-                  color: Colors.grey.shade600,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
+          Text(
+            'DIFFICULTY BREAKDOWN',
+            style: AppTheme.mono(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textMuted,
+              letterSpacing: 1.0,
+            ),
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 180,
-            child: Row(
-              children: [
-                Expanded(
-                  child: totalSolved == 0
-                      ? Center(
-                          child: Text(
-                            'Solve topics to view chart',
-                            style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
-                          ),
-                        )
-                      : PieChart(
-                          PieChartData(
-                            pieTouchData: PieTouchData(
-                              touchCallback: (FlTouchEvent event, pieTouchResponse) {
-                                setState(() {
-                                  if (!event.isInterestedForInteractions ||
-                                      pieTouchResponse == null ||
-                                      pieTouchResponse.touchedSection == null) {
-                                    _touchedIndex = -1;
-                                    return;
-                                  }
-                                  _touchedIndex = pieTouchResponse
-                                      .touchedSection!.touchedSectionIndex;
-                                });
-                              },
-                            ),
-                            borderData: FlBorderData(show: false),
-                            sectionsSpace: 4,
-                            centerSpaceRadius: 35,
-                            sections: _generatePieSections(
-                              easy: easySolved,
-                              medium: mediumSolved,
-                              hard: hardSolved,
-                            ),
-                          ),
-                        ),
-                ),
-                const SizedBox(width: 16),
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              // Donut with the total in the middle
+              SizedBox(
+                width: 120,
+                height: 120,
+                child: Stack(
+                  alignment: Alignment.center,
                   children: [
-                    _Indicator(
-                      color: Colors.green,
-                      text: 'Easy ($easySolved)',
-                      isSquare: true,
+                    PieChart(
+                      PieChartData(
+                        pieTouchData: PieTouchData(
+                          touchCallback: (event, response) {
+                            setState(() {
+                              if (!event.isInterestedForInteractions ||
+                                  response == null ||
+                                  response.touchedSection == null) {
+                                _touchedIndex = -1;
+                                return;
+                              }
+                              _touchedIndex =
+                                  response.touchedSection!.touchedSectionIndex;
+                            });
+                          },
+                        ),
+                        borderData: FlBorderData(show: false),
+                        sectionsSpace: totalSolved == 0 ? 0 : 3,
+                        centerSpaceRadius: 40,
+                        sections: _sections(stats, totalSolved),
+                      ),
                     ),
-                    const SizedBox(height: 8),
-                    _Indicator(
-                      color: Colors.orange,
-                      text: 'Medium ($mediumSolved)',
-                      isSquare: true,
-                    ),
-                    const SizedBox(height: 8),
-                    _Indicator(
-                      color: Colors.red,
-                      text: 'Hard ($hardSolved)',
-                      isSquare: true,
+                    IgnorePointer(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '$totalSolved',
+                            style: AppTheme.mono(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            'solved',
+                            style: AppTheme.inter(
+                              fontSize: 10,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 20),
+              // Solved / total per difficulty
+              Expanded(
+                child: Column(
+                  children: [
+                    for (var i = 0; i < stats.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 12),
+                      _DifficultyRow(stat: stats[i]),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  List<PieChartSectionData> _generatePieSections({
-    required int easy,
-    required int medium,
-    required int hard,
-  }) {
-    final List<PieChartSectionData> sections = [];
-    int index = 0;
-
-    if (easy > 0) {
-      final isTouched = index == _touchedIndex;
-      sections.add(PieChartSectionData(
-        color: Colors.green,
-        value: easy.toDouble(),
-        title: '$easy',
-        radius: isTouched ? 45.0 : 38.0,
-        titleStyle: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.bold,
-          color: Colors.white,
+  List<PieChartSectionData> _sections(List<_DiffStat> stats, int totalSolved) {
+    // Nothing solved yet: show a plain empty ring instead of a blank chart.
+    if (totalSolved == 0) {
+      return [
+        PieChartSectionData(
+          color: AppColors.surfaceElevated,
+          value: 1,
+          showTitle: false,
+          radius: 18,
         ),
-      ));
-      index++;
+      ];
     }
 
-    if (medium > 0) {
-      final isTouched = index == _touchedIndex;
-      sections.add(PieChartSectionData(
-        color: Colors.orange,
-        value: medium.toDouble(),
-        title: '$medium',
-        radius: isTouched ? 45.0 : 38.0,
-        titleStyle: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.bold,
-          color: Colors.white,
+    // Zero-count difficulties are skipped, so touch indexes are counted
+    // over the visible sections only.
+    final visible = stats.where((s) => s.solved > 0).toList();
+    return [
+      for (var i = 0; i < visible.length; i++)
+        PieChartSectionData(
+          color: visible[i].color,
+          value: visible[i].solved.toDouble(),
+          showTitle: false,
+          radius: i == _touchedIndex ? 24 : 18,
         ),
-      ));
-      index++;
-    }
-
-    if (hard > 0) {
-      final isTouched = index == _touchedIndex;
-      sections.add(PieChartSectionData(
-        color: Colors.red,
-        value: hard.toDouble(),
-        title: '$hard',
-        radius: isTouched ? 45.0 : 38.0,
-        titleStyle: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.bold,
-          color: Colors.white,
-        ),
-      ));
-    }
-
-    return sections;
+    ];
   }
 }
 
-class _Indicator extends StatelessWidget {
-  final Color color;
-  final String text;
-  final bool isSquare;
-
-  const _Indicator({
-    required this.color,
-    required this.text,
-    required this.isSquare,
-  });
+class _DifficultyRow extends StatelessWidget {
+  final _DiffStat stat;
+  const _DifficultyRow({required this.stat});
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    final progress = stat.total == 0 ? 0.0 : stat.solved / stat.total;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 12,
-          height: 12,
-          decoration: BoxDecoration(
-            shape: isSquare ? BoxShape.rectangle : BoxShape.circle,
-            color: color,
-            borderRadius: isSquare ? BorderRadius.circular(3) : null,
-          ),
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: stat.color,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              stat.label,
+              style: AppTheme.inter(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              '${stat.solved}/${stat.total}',
+              style: AppTheme.mono(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 6),
-        Text(
-          text,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
+        const SizedBox(height: 5),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: progress,
+            minHeight: 5,
+            backgroundColor: AppColors.surfaceElevated,
+            valueColor: AlwaysStoppedAnimation<Color>(stat.color),
           ),
         ),
       ],

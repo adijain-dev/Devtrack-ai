@@ -5,7 +5,9 @@ import '../../data/providers/dsa_repository_provider.dart';
 import '../../data/models/dsa_topic_model.dart';
 import '../providers/dsa_state.dart';
 
-final dsaNotifierProvider = NotifierProvider<DsaNotifier, DsaState>(DsaNotifier.new);
+final dsaNotifierProvider = NotifierProvider<DsaNotifier, DsaState>(
+  DsaNotifier.new,
+);
 
 class DsaNotifier extends Notifier<DsaState> {
   @override
@@ -22,26 +24,42 @@ class DsaNotifier extends Notifier<DsaState> {
     return const DsaState(isLoading: true);
   }
 
-  Future<void> fetchAll({bool silent = false}) async {
+  /// Errors stay in state until cleared, so an old error would hide a new,
+  /// identical one from the screen's listener. Clearing before each action
+  /// means every failure is a real state change.
+  void _clearStaleError() {
+    if (state.error != null) state = state.copyWith(clearError: true);
+  }
+
+  /// [silent] skips the full-screen loader when topics are already shown.
+  /// [showErrors] reports a failure even when topics are already shown
+  /// (used by pull-to-refresh so a failed refresh isn't invisible).
+  Future<void> fetchAll({bool silent = false, bool showErrors = false}) async {
+    if (showErrors) _clearStaleError();
     if (!silent && state.topics.isEmpty) {
       state = state.copyWith(isLoading: true, clearError: true);
     }
     try {
       final topics = await ref.read(dsaRepositoryProvider).getAll();
-      state = state.copyWith(topics: topics, isLoading: false);
+      state = state.copyWith(
+        topics: topics,
+        isLoading: false,
+        clearError: true,
+      );
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        error: state.topics.isEmpty ? e.toString() : null,
+        error: (showErrors || state.topics.isEmpty) ? e.toString() : null,
       );
     }
   }
 
   Future<bool> create(DsaTopic topic) async {
+    _clearStaleError();
     try {
-      final created = await ref.read(dsaRepositoryProvider).create(
-        DsaTopicModel.fromEntity(topic),
-      );
+      final created = await ref
+          .read(dsaRepositoryProvider)
+          .create(DsaTopicModel.fromEntity(topic));
       state = state.copyWith(topics: [...state.topics, created]);
       return true;
     } catch (e) {
@@ -51,12 +69,15 @@ class DsaNotifier extends Notifier<DsaState> {
   }
 
   Future<bool> update(DsaTopic topic) async {
+    _clearStaleError();
     try {
-      final updated = await ref.read(dsaRepositoryProvider).update(
-        DsaTopicModel.fromEntity(topic),
-      );
+      final updated = await ref
+          .read(dsaRepositoryProvider)
+          .update(DsaTopicModel.fromEntity(topic));
       state = state.copyWith(
-        topics: state.topics.map((t) => t.id == updated.id ? updated : t).toList(),
+        topics: state.topics
+            .map((t) => t.id == updated.id ? updated : t)
+            .toList(),
       );
       return true;
     } catch (e) {
@@ -68,28 +89,36 @@ class DsaNotifier extends Notifier<DsaState> {
   /// Toggle solved/unsolved quickly from the list screen.
   Future<void> toggleSolved(DsaTopic topic) async {
     final today = DateTime.now();
-    final dateStr = '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+    final dateStr =
+        '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
     final nextRev = !topic.isSolved ? today.add(const Duration(days: 7)) : null;
     final nextRevStr = nextRev != null
         ? '${nextRev.year}-${nextRev.month.toString().padLeft(2, '0')}-${nextRev.day.toString().padLeft(2, '0')}'
         : null;
 
-    await update(topic.copyWith(
-      isSolved: !topic.isSolved,
-      solvedDate: !topic.isSolved ? dateStr : null,
-      nextRevisionDate: nextRevStr,
-      revisionIntervalDays: 7,
-      needsRevision: false,
-      practiceCount: topic.practiceCount + (!topic.isSolved ? 1 : 0),
-    ));
+    await update(
+      topic.copyWith(
+        isSolved: !topic.isSolved,
+        solvedDate: !topic.isSolved ? dateStr : null,
+        nextRevisionDate: nextRevStr,
+        revisionIntervalDays: 7,
+        needsRevision: false,
+        practiceCount: topic.practiceCount + (!topic.isSolved ? 1 : 0),
+      ),
+    );
   }
 
   /// Complete a spaced repetition review for a topic.
   Future<bool> reviewTopic(DsaTopic topic) async {
+    _clearStaleError();
     try {
-      final updated = await ref.read(dsaRepositoryProvider).reviewTopic(topic.id);
+      final updated = await ref
+          .read(dsaRepositoryProvider)
+          .reviewTopic(topic.id);
       state = state.copyWith(
-        topics: state.topics.map((t) => t.id == updated.id ? updated : t).toList(),
+        topics: state.topics
+            .map((t) => t.id == updated.id ? updated : t)
+            .toList(),
       );
       return true;
     } catch (e) {
@@ -106,11 +135,13 @@ class DsaNotifier extends Notifier<DsaState> {
   }) async {
     state = state.copyWith(isSyncing: true, clearError: true);
     try {
-      final stats = await ref.read(dsaRepositoryProvider).syncProfile(
-        platform: platform,
-        username: username,
-        importProblems: importProblems,
-      );
+      final stats = await ref
+          .read(dsaRepositoryProvider)
+          .syncProfile(
+            platform: platform,
+            username: username,
+            importProblems: importProblems,
+          );
       final topics = await ref.read(dsaRepositoryProvider).getAll();
       state = state.copyWith(
         topics: topics,
@@ -125,15 +156,16 @@ class DsaNotifier extends Notifier<DsaState> {
   }
 
   void toggleDueRevisionsFilter() {
-    state = state.copyWith(
-      showOnlyDueRevisions: !state.showOnlyDueRevisions,
-    );
+    state = state.copyWith(showOnlyDueRevisions: !state.showOnlyDueRevisions);
   }
 
   Future<bool> delete(String id) async {
+    _clearStaleError();
     try {
       await ref.read(dsaRepositoryProvider).delete(id);
-      state = state.copyWith(topics: state.topics.where((t) => t.id != id).toList());
+      state = state.copyWith(
+        topics: state.topics.where((t) => t.id != id).toList(),
+      );
       return true;
     } catch (e) {
       state = state.copyWith(error: e.toString());
