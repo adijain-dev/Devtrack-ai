@@ -16,13 +16,20 @@ public class RefreshToken {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne
-    @JoinColumn(name = "user_id", referencedColumnName = "id")
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", referencedColumnName = "id", nullable = false)
     private User user;
 
-    @Column(nullable = false, unique = true)
+    /** Stores SHA-256 hex hash of the raw refresh token — never the plaintext token. */
+    @Column(nullable = false, unique = true, length = 128)
     private String token;
 
     @Column(nullable = false)
     private Instant expiryDate;
+
+    @Column(length = 120)
+    private String deviceInfo;
+
+    @Column(nullable = false)
+    private Instant createdAt = Instant.now();
 }

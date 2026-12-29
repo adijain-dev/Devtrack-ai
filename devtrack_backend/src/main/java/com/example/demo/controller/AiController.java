@@ -86,7 +86,7 @@ public class AiController {
      */
     @PostMapping("/resume/export-pdf")
     public ResponseEntity<byte[]> exportResumePdf(
-            @RequestBody ExportResumePdfRequest request,
+            @Valid @RequestBody ExportResumePdfRequest request,
             @AuthenticationPrincipal UserDetailsImpl userDetails) {
         String name = request.getCandidateName();
         String email = request.getCandidateEmail();
@@ -172,7 +172,7 @@ public class AiController {
      */
     @PostMapping("/interview/evaluate")
     public ResponseEntity<AiResponse> evaluateAnswer(
-            @RequestBody InterviewRequest request,
+            @Valid @RequestBody InterviewRequest request,
             @AuthenticationPrincipal UserDetailsImpl userDetails) {
         String feedback = grokService.evaluateAnswer(
             request.getPreviousQuestion(),

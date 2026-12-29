@@ -9,9 +9,10 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class ChangePasswordRequest {
     @NotBlank
+    @Size(max = 128)
     private String currentPassword;
 
     @NotBlank
-    @Size(min = 6, max = 120)
+    @Size(min = 8, max = 72)
     private String newPassword;
 }

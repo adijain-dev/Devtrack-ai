@@ -1,5 +1,6 @@
 package com.example.demo.controller;
 
+import com.example.demo.dto.NotificationResponse;
 import com.example.demo.model.Notification;
 import com.example.demo.model.User;
 import com.example.demo.repository.NotificationRepository;
@@ -24,12 +25,16 @@ public class NotificationController {
     private UserRepository userRepository;
 
     @GetMapping
-    public ResponseEntity<List<Notification>> getNotifications(
+    public ResponseEntity<List<NotificationResponse>> getNotifications(
             @AuthenticationPrincipal UserDetailsImpl userDetails) {
         User user = userRepository.findById(userDetails.getId())
                 .orElseThrow(() -> new RuntimeException("User not found"));
-        List<Notification> notifications = notificationRepository.findByUserOrderByCreatedAtDesc(user);
-        return ResponseEntity.ok(notifications);
+        List<NotificationResponse> responses = notificationRepository
+                .findByUserOrderByCreatedAtDesc(user)
+                .stream()
+                .map(this::mapToResponse)
+                .toList();
+        return ResponseEntity.ok(responses);
     }
 
     @GetMapping("/unread-count")
@@ -47,7 +52,7 @@ public class NotificationController {
             @AuthenticationPrincipal UserDetailsImpl userDetails) {
         Notification notification = notificationRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Notification not found"));
-        
+
         if (!notification.getUser().getId().equals(userDetails.getId())) {
             return ResponseEntity.status(403).build();
         }
@@ -70,5 +75,15 @@ public class NotificationController {
             }
         }
         return ResponseEntity.ok().build();
+    }
+
+    private NotificationResponse mapToResponse(Notification notification) {
+        return NotificationResponse.builder()
+                .id(notification.getId())
+                .title(notification.getTitle())
+                .message(notification.getMessage())
+                .read(notification.isRead())
+                .createdAt(notification.getCreatedAt())
+                .build();
     }
 }

@@ -42,6 +42,9 @@ public class User {
 
     private java.time.LocalDateTime resetPasswordExpiry;
 
+    @Column(nullable = false)
+    private int resetPasswordAttempts = 0;
+
     public User(String name, String email, String password) {
         this.name = name;
         this.email = email;

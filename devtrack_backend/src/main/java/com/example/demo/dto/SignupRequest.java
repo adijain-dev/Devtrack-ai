@@ -8,7 +8,7 @@ import lombok.Data;
 @Data
 public class SignupRequest {
     @NotBlank
-    @Size(max = 50)
+    @Size(min = 2, max = 50)
     private String name;
 
     @NotBlank
@@ -17,6 +17,6 @@ public class SignupRequest {
     private String email;
 
     @NotBlank
-    @Size(min = 6, max = 40)
+    @Size(min = 8, max = 72)
     private String password;
 }
