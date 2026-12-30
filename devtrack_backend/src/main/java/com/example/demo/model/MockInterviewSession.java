@@ -10,7 +10,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "mock_interview_sessions")
+@Table(name = "mock_interview_sessions", indexes = {
+        @Index(name = "idx_interview_sessions_user_created", columnList = "user_id, createdAt")
+})
 @Data
 @Builder
 @NoArgsConstructor
@@ -31,7 +33,7 @@ public class MockInterviewSession {
 
     private LocalDateTime createdAt;
 
-    @OneToMany(mappedBy = "session", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
+    @OneToMany(mappedBy = "session", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("roundNumber ASC")
     @Builder.Default
     private List<MockInterviewRound> rounds = new ArrayList<>();

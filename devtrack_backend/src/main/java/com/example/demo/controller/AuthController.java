@@ -1,6 +1,7 @@
 package com.example.demo.controller;
 
 import com.example.demo.dto.*;
+import com.example.demo.exception.ResourceNotFoundException;
 import com.example.demo.model.RefreshToken;
 import com.example.demo.model.User;
 import com.example.demo.repository.UserRepository;
@@ -30,8 +31,7 @@ public class AuthController {
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final int MAX_RESET_ATTEMPTS = 5;
-    private static final String GENERIC_FORGOT_MESSAGE =
-            "If an account with that email exists, a password reset code has been sent.";
+    private static final String GENERIC_FORGOT_MESSAGE = "If an account with that email exists, a password reset code has been sent.";
 
     @Autowired
     AuthenticationManager authenticationManager;
@@ -63,8 +63,8 @@ public class AuthController {
 
         UserDetailsImpl userDetails = (UserDetailsImpl) authentication.getPrincipal();
         String deviceInfo = httpRequest.getHeader("User-Agent");
-        RefreshTokenService.IssuedRefreshToken issued =
-                refreshTokenService.createRefreshToken(userDetails.getId(), deviceInfo);
+        RefreshTokenService.IssuedRefreshToken issued = refreshTokenService.createRefreshToken(userDetails.getId(),
+                deviceInfo);
 
         User user = userRepository.findById(userDetails.getId()).orElse(null);
         String avatarUrl = (user != null) ? user.getAvatarUrl() : null;
@@ -111,8 +111,8 @@ public class AuthController {
 
         try {
             String deviceInfo = httpRequest.getHeader("User-Agent");
-            RefreshTokenService.IssuedRefreshToken rotated =
-                    refreshTokenService.rotateRefreshToken(existing, deviceInfo);
+            RefreshTokenService.IssuedRefreshToken rotated = refreshTokenService.rotateRefreshToken(existing,
+                    deviceInfo);
             String newAccessToken = jwtUtils.generateTokenFromEmail(rotated.entity().getUser().getEmail());
             return ResponseEntity.ok(new TokenRefreshResponse(newAccessToken, rotated.rawToken()));
         } catch (IllegalArgumentException e) {
@@ -205,7 +205,7 @@ public class AuthController {
         }
 
         User user = userRepository.findById(userDetails.getId())
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found."));
 
         return ResponseEntity.ok(new JwtResponse(
                 null,
@@ -213,8 +213,7 @@ public class AuthController {
                 user.getId(),
                 user.getName(),
                 user.getEmail(),
-                user.getAvatarUrl()
-        ));
+                user.getAvatarUrl()));
     }
 
     @PutMapping("/profile")
@@ -226,7 +225,7 @@ public class AuthController {
         }
 
         User user = userRepository.findById(userDetails.getId())
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found."));
 
         user.setName(request.getName().trim());
         if (request.getAvatarUrl() != null) {
@@ -240,8 +239,7 @@ public class AuthController {
                 user.getId(),
                 user.getName(),
                 user.getEmail(),
-                user.getAvatarUrl()
-        ));
+                user.getAvatarUrl()));
     }
 
     @PutMapping("/change-password")
@@ -253,7 +251,7 @@ public class AuthController {
         }
 
         User user = userRepository.findById(userDetails.getId())
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found."));
 
         if (!encoder.matches(request.getCurrentPassword(), user.getPassword())) {
             return ResponseEntity.badRequest()

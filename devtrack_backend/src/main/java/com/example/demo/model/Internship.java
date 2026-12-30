@@ -8,7 +8,11 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDate;
 
 @Entity
-@Table(name = "internships")
+@Table(name = "internships", indexes = {
+        @Index(name = "idx_internships_user_id", columnList = "user_id"),
+        @Index(name = "idx_internships_user_status", columnList = "user_id, status"),
+        @Index(name = "idx_internships_user_interview_date", columnList = "user_id, interviewDate")
+})
 @Data
 @NoArgsConstructor
 public class Internship {
@@ -28,9 +32,9 @@ public class Internship {
     private String role;
 
     private String location;
-    
+
     private String salary;
-    
+
     private String jobLink;
 
     @Enumerated(EnumType.STRING)

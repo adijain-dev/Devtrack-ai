@@ -9,7 +9,9 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "resume_histories")
+@Table(name = "resume_histories", indexes = {
+        @Index(name = "idx_resume_histories_user_created", columnList = "user_id, createdAt")
+})
 @Data
 @Builder
 @NoArgsConstructor

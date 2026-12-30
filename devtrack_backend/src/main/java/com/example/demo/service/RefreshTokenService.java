@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import com.example.demo.exception.ResourceNotFoundException;
 import com.example.demo.model.RefreshToken;
 import com.example.demo.model.User;
 import com.example.demo.repository.RefreshTokenRepository;
@@ -33,7 +34,8 @@ public class RefreshTokenService {
     @Autowired
     private UserRepository userRepository;
 
-    public record IssuedRefreshToken(String rawToken, RefreshToken entity) {}
+    public record IssuedRefreshToken(String rawToken, RefreshToken entity) {
+    }
 
     public Optional<RefreshToken> findByRawToken(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) {
@@ -45,7 +47,7 @@ public class RefreshTokenService {
     @Transactional
     public IssuedRefreshToken createRefreshToken(Long userId, String deviceInfo) {
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found with id: " + userId));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found."));
 
         String rawToken = generateRawToken();
         RefreshToken refreshToken = new RefreshToken();

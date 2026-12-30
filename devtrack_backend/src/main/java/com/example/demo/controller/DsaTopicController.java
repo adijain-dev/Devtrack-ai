@@ -1,65 +1,71 @@
 package com.example.demo.controller;
 
+import com.example.demo.dto.CodingProfileStatsDto;
 import com.example.demo.dto.DsaTopicRequest;
 import com.example.demo.dto.DsaTopicResponse;
+import com.example.demo.dto.MessageResponse;
+import com.example.demo.dto.PagedResponse;
+import com.example.demo.dto.SyncProfileRequest;
 import com.example.demo.security.UserDetailsImpl;
+import com.example.demo.service.CodingProfileSyncService;
 import com.example.demo.service.DsaTopicService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-
 @RestController
 @RequestMapping("/api/dsa")
 public class DsaTopicController {
+
+    private static final int MAX_PAGE_SIZE = 100;
 
     @Autowired
     private DsaTopicService dsaTopicService;
 
     @Autowired
-    private com.example.demo.service.CodingProfileSyncService codingProfileSyncService;
+    private CodingProfileSyncService codingProfileSyncService;
 
     @GetMapping
-    public ResponseEntity<List<DsaTopicResponse>> getAllTopics(
+    public ResponseEntity<PagedResponse<DsaTopicResponse>> getAllTopics(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
             @AuthenticationPrincipal UserDetailsImpl userDetails) {
-        List<DsaTopicResponse> topics = dsaTopicService.getAllTopics(userDetails.getId());
-        return ResponseEntity.ok(topics);
+        return ResponseEntity.ok(dsaTopicService.getAllTopics(userDetails.getId(), safePage(page, size)));
     }
 
     @GetMapping("/revisions")
-    public ResponseEntity<List<DsaTopicResponse>> getTopicsDueForRevision(
+    public ResponseEntity<PagedResponse<DsaTopicResponse>> getTopicsDueForRevision(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
             @AuthenticationPrincipal UserDetailsImpl userDetails) {
-        List<DsaTopicResponse> revisions = dsaTopicService.getTopicsDueForRevision(userDetails.getId());
-        return ResponseEntity.ok(revisions);
+        return ResponseEntity.ok(dsaTopicService.getTopicsDueForRevision(userDetails.getId(), safePage(page, size)));
     }
 
     @PostMapping("/{id}/review")
     public ResponseEntity<DsaTopicResponse> reviewTopic(
             @PathVariable Long id,
             @AuthenticationPrincipal UserDetailsImpl userDetails) {
-        DsaTopicResponse response = dsaTopicService.reviewTopic(userDetails.getId(), id);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(dsaTopicService.reviewTopic(userDetails.getId(), id));
     }
 
     @PostMapping("/sync")
-    public ResponseEntity<com.example.demo.dto.CodingProfileStatsDto> syncProfile(
-            @Valid @RequestBody com.example.demo.dto.SyncProfileRequest request,
+    public ResponseEntity<CodingProfileStatsDto> syncProfile(
+            @Valid @RequestBody SyncProfileRequest request,
             @AuthenticationPrincipal UserDetailsImpl userDetails) {
-        com.example.demo.dto.CodingProfileStatsDto stats =
-                codingProfileSyncService.syncProfile(userDetails.getId(), request);
-        return ResponseEntity.ok(stats);
+        return ResponseEntity.ok(codingProfileSyncService.syncProfile(userDetails.getId(), request));
     }
 
     @PostMapping
     public ResponseEntity<DsaTopicResponse> createTopic(
             @Valid @RequestBody DsaTopicRequest request,
             @AuthenticationPrincipal UserDetailsImpl userDetails) {
-        DsaTopicResponse response = dsaTopicService.createTopic(userDetails.getId(), request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(dsaTopicService.createTopic(userDetails.getId(), request));
     }
 
     @PutMapping("/{id}")
@@ -67,15 +73,18 @@ public class DsaTopicController {
             @PathVariable Long id,
             @Valid @RequestBody DsaTopicRequest request,
             @AuthenticationPrincipal UserDetailsImpl userDetails) {
-        DsaTopicResponse response = dsaTopicService.updateTopic(userDetails.getId(), id, request);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(dsaTopicService.updateTopic(userDetails.getId(), id, request));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> deleteTopic(
+    public ResponseEntity<MessageResponse> deleteTopic(
             @PathVariable Long id,
             @AuthenticationPrincipal UserDetailsImpl userDetails) {
         dsaTopicService.deleteTopic(userDetails.getId(), id);
-        return ResponseEntity.ok("DSA Topic deleted successfully.");
+        return ResponseEntity.ok(new MessageResponse("DSA topic deleted successfully."));
+    }
+
+    private Pageable safePage(int page, int size) {
+        return PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), MAX_PAGE_SIZE));
     }
 }

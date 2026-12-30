@@ -2,36 +2,46 @@ package com.example.demo.service;
 
 import com.example.demo.dto.InternshipRequest;
 import com.example.demo.dto.InternshipResponse;
+import com.example.demo.dto.PagedResponse;
+import com.example.demo.exception.ResourceNotFoundException;
+import com.example.demo.model.ApplicationStatus;
 import com.example.demo.model.Internship;
+import com.example.demo.model.Notification;
 import com.example.demo.model.User;
 import com.example.demo.repository.InternshipRepository;
+import com.example.demo.repository.NotificationRepository;
 import com.example.demo.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.stream.Collectors;
+import java.time.LocalDateTime;
 
 @Service
 public class InternshipService {
 
     @Autowired
     private InternshipRepository internshipRepository;
-    
+
     @Autowired
     private UserRepository userRepository;
 
     @Autowired
-    private com.example.demo.repository.NotificationRepository notificationRepository;
+    private NotificationRepository notificationRepository;
 
-    public List<InternshipResponse> getAllInternships(Long userId) {
-        List<Internship> internships = internshipRepository.findByUserId(userId);
-        return internships.stream().map(this::mapToResponse).collect(Collectors.toList());
+    @Transactional(readOnly = true)
+    public PagedResponse<InternshipResponse> getAllInternships(Long userId, Pageable pageable) {
+        Page<InternshipResponse> page = internshipRepository.findByUserId(userId, pageable)
+                .map(this::mapToResponse);
+        return PagedResponse.from(page);
     }
 
+    @Transactional
     public InternshipResponse createInternship(Long userId, InternshipRequest request) {
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found."));
 
         Internship internship = new Internship();
         internship.setUser(user);
@@ -45,41 +55,41 @@ public class InternshipService {
         }
         internship.setAppliedDate(request.getAppliedDate());
         internship.setInterviewDate(request.getInterviewDate());
-        internship.setReminderEnabled(request.getReminderEnabled() != null ? request.getReminderEnabled() : (request.getInterviewDate() != null));
+        internship.setReminderEnabled(request.getReminderEnabled() != null
+                ? request.getReminderEnabled()
+                : (request.getInterviewDate() != null));
         internship.setResumeUrl(request.getResumeUrl());
         internship.setResumeFileName(request.getResumeFileName());
         internship.setNotes(request.getNotes());
 
         Internship saved = internshipRepository.save(internship);
 
-        // Auto-generate notification
-        notificationRepository.save(new com.example.demo.model.Notification(
-            user,
-            "Internship Added",
-            String.format("Added application for %s at %s.", saved.getRole(), saved.getCompanyName())
-        ));
-
-        // Auto-generate interview alarm notification if interview date is set
-        if (saved.getInterviewDate() != null) {
-            notificationRepository.save(new com.example.demo.model.Notification(
+        notificationRepository.save(new Notification(
                 user,
-                "Interview Reminder",
-                String.format("Interview scheduled with %s for %s on %s.", 
-                    saved.getCompanyName(), saved.getRole(), saved.getInterviewDate().toString().replace("T", " at "))
-            ));
+                "Internship Added",
+                String.format("Added application for %s at %s.", saved.getRole(), saved.getCompanyName())));
+
+        if (saved.getInterviewDate() != null) {
+            notificationRepository.save(new Notification(
+                    user,
+                    "Interview Reminder",
+                    String.format("Interview scheduled with %s for %s on %s.",
+                            saved.getCompanyName(), saved.getRole(),
+                            saved.getInterviewDate().toString().replace("T", " at "))));
         }
 
         return mapToResponse(saved);
     }
 
+    @Transactional
     public InternshipResponse updateInternship(Long userId, Long internshipId, InternshipRequest request) {
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found."));
         Internship internship = internshipRepository.findByIdAndUserId(internshipId, userId)
-                .orElseThrow(() -> new RuntimeException("Internship not found or unauthorized"));
+                .orElseThrow(() -> new ResourceNotFoundException("Internship not found."));
 
-        com.example.demo.model.ApplicationStatus oldStatus = internship.getStatus();
-        java.time.LocalDateTime oldInterviewDate = internship.getInterviewDate();
+        ApplicationStatus oldStatus = internship.getStatus();
+        LocalDateTime oldInterviewDate = internship.getInterviewDate();
 
         internship.setCompanyName(request.getCompanyName());
         internship.setRole(request.getRole());
@@ -100,40 +110,38 @@ public class InternshipService {
 
         Internship updated = internshipRepository.save(internship);
 
-        // Auto-generate notification if status changed
         if (oldStatus != updated.getStatus()) {
-            notificationRepository.save(new com.example.demo.model.Notification(
-                user,
-                "Status Updated",
-                String.format("%s at %s status changed from %s to %s.", 
-                    updated.getRole(), updated.getCompanyName(), oldStatus, updated.getStatus())
-            ));
+            notificationRepository.save(new Notification(
+                    user,
+                    "Status Updated",
+                    String.format("%s at %s status changed from %s to %s.",
+                            updated.getRole(), updated.getCompanyName(), oldStatus, updated.getStatus())));
         }
 
-        // Auto-generate notification if interview scheduled or rescheduled
         if (updated.getInterviewDate() != null && !updated.getInterviewDate().equals(oldInterviewDate)) {
-            notificationRepository.save(new com.example.demo.model.Notification(
-                user,
-                "Interview Scheduled",
-                String.format("Interview with %s for %s is set for %s.", 
-                    updated.getCompanyName(), updated.getRole(), updated.getInterviewDate().toString().replace("T", " at "))
-            ));
+            notificationRepository.save(new Notification(
+                    user,
+                    "Interview Scheduled",
+                    String.format("Interview with %s for %s is set for %s.",
+                            updated.getCompanyName(), updated.getRole(),
+                            updated.getInterviewDate().toString().replace("T", " at "))));
         }
 
         return mapToResponse(updated);
     }
 
-    public List<InternshipResponse> getUpcomingInterviews(Long userId) {
-        return internshipRepository.findByUserIdAndInterviewDateIsNotNullOrderByInterviewDateAsc(userId)
-                .stream()
-                .map(this::mapToResponse)
-                .collect(Collectors.toList());
+    @Transactional(readOnly = true)
+    public PagedResponse<InternshipResponse> getUpcomingInterviews(Long userId, Pageable pageable) {
+        Page<InternshipResponse> page = internshipRepository
+                .findByUserIdAndInterviewDateIsNotNullOrderByInterviewDateAsc(userId, pageable)
+                .map(this::mapToResponse);
+        return PagedResponse.from(page);
     }
 
+    @Transactional
     public void deleteInternship(Long userId, Long internshipId) {
         Internship internship = internshipRepository.findByIdAndUserId(internshipId, userId)
-                .orElseThrow(() -> new RuntimeException("Internship not found or unauthorized"));
-        
+                .orElseThrow(() -> new ResourceNotFoundException("Internship not found."));
         internshipRepository.delete(internship);
     }
 
